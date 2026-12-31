@@ -13,6 +13,14 @@ export type SeedQuestion = {
   c?: number[];
   /** Slug of the vendor objective in this module that the question practises. */
   obj?: string;
+  /** A stable public ID such as GRC-001. Used as the seed key, so it must never change or be reused. */
+  id?: string;
+  /** What the question asks of the learner: recall a concept, reason through a scenario, apply or analyse. */
+  style?: "SCENARIO" | "CONCEPTUAL" | "PRACTICAL" | "ANALYTICAL";
+  /** A citation such as a clause or section. Defaults to the module's first source URL. */
+  ref?: string;
+  /** What the learner should be able to do after this question. */
+  lo?: string;
 };
 
 export type SeedModule = {
@@ -35,7 +43,7 @@ export type SeedModule = {
 export type SeedPathway = {
   slug: string;
   /** Defaults to FORTINET. */
-  programme?: "FORTINET" | "AZURE";
+  programme?: "FORTINET" | "AZURE" | "GRC";
   level: number;
   track?: "SECURE_NETWORKING" | "SECURITY_OPERATIONS" | "SASE" | "CLOUD_SECURITY";
   title: string;

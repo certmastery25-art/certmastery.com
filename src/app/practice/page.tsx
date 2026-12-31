@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, BookOpenCheck, Clock3, Cloud, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, BookOpenCheck, Clock3, Cloud, Scale, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { programmeOf } from "@/lib/nse/programmes";
 import { certificationIcon } from "@/lib/cert-icons";
 import { listPublishedPathways, pathwayQuestionCount } from "@/lib/nse/progress";
@@ -11,15 +11,17 @@ export const metadata: Metadata = { title: "Practice tests" };
 
 // Matches the quiz runner's pace when a certification has no timed exam settings.
 const SECONDS_PER_QUESTION = 90;
+const VENDOR_PREFIX = { FORTINET: "Fortinet ", AZURE: "Microsoft ", GRC: "" } as const;
 
 export default async function PracticeTestsPage() {
-  const [certifications, fortinet, azure] = await Promise.all([
+  const [certifications, fortinet, azure, grc] = await Promise.all([
     prisma.certification.findMany({
       orderBy: { name: "asc" },
       select: { id: true, slug: true, acronym: true, name: true, examCode: true, timedExamQuestions: true, timedExamMinutes: true, domains: { select: { _count: { select: { questions: true } } } } },
     }),
     listPublishedPathways(),
     listPublishedPathways("AZURE"),
+    listPublishedPathways("GRC"),
   ]);
 
   return (
@@ -55,13 +57,13 @@ export default async function PracticeTestsPage() {
                 </tr>
               );
             })}
-            {[...fortinet, ...azure].map((pathway) => {
+            {[...fortinet, ...azure, ...grc].map((pathway) => {
               const total = pathwayQuestionCount(pathway);
               const questions = Math.min(pathway.mockQuestions, total);
               return (
                 <tr key={pathway.id}>
-                  <th scope="row"><span className="practice-cert"><span className="cert-symbol">{pathway.programme === "AZURE" ? <Cloud size={17} /> : <ShieldCheck size={17} />}</span><span><strong>{pathway.programme === "AZURE" ? "Microsoft" : "Fortinet"} {pathway.title.split(":")[0]}</strong><small>{pathway.title.split(": ")[1]}</small></span></span></th>
-                  <td data-label="Question bank">{total} questions · {pathway.modules.length} {pathway.programme === "AZURE" ? "domains" : "modules"}</td>
+                  <th scope="row"><span className="practice-cert"><span className="cert-symbol">{pathway.programme === "AZURE" ? <Cloud size={17} /> : pathway.programme === "GRC" ? <Scale size={17} /> : <ShieldCheck size={17} />}</span><span><strong>{VENDOR_PREFIX[pathway.programme]}{pathway.title.split(":")[0]}</strong><small>{pathway.title.split(": ")[1]}</small></span></span></th>
+                  <td data-label="Question bank">{total} questions · {pathway.modules.length} {pathway.programme === "FORTINET" ? "modules" : "domains"}</td>
                   <td data-label="Timed exam">{questions} questions · {Math.max(5, Math.round((pathway.mockMinutes * questions) / pathway.mockQuestions))} min</td>
                   <td><Link className="button button-primary button-small" href={`${programmeOf(pathway.programme).base}/${pathway.slug}#exams`}>Set up <ArrowRight size={15} /><span className="sr-only"> {pathway.title} practice</span></Link></td>
                 </tr>

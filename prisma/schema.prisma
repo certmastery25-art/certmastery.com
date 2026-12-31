@@ -50,6 +50,7 @@ model User {
   labCompletions       LabCompletion[]
   nseAttempts          NseExamAttempt[]
   nseModuleProgress    NseModuleProgress[]
+  nseBookmarks         NseBookmark[]
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 }
@@ -251,10 +252,19 @@ enum NseContentStatus {
   PUBLISHED
 }
 
-// Each vendor programme runs on the same pathway, exam, lab and readiness engine.
+// Each programme runs on the same pathway, exam, lab and readiness engine. GRC is vendor-neutral.
 enum NseProgramme {
   FORTINET
   AZURE
+  GRC
+}
+
+// What a question asks of the learner, separate from its answer format (NseQuestionType).
+enum NseQuestionStyle {
+  SCENARIO
+  CONCEPTUAL
+  PRACTICAL
+  ANALYTICAL
 }
 
 // Where a question came from. Content written with AI help stays AI_DRAFT until a qualified person verifies it.
@@ -393,29 +403,33 @@ model NseObjective {
 }
 
 model NseQuestion {
-  id          String           @id @default(cuid())
+  id                String            @id @default(cuid())
   // Stable key for seeded and imported content, so re-running a seed never overwrites an editor's changes.
-  sourceKey   String?          @unique
-  moduleId    String
-  objectiveId String?
-  type        NseQuestionType  @default(SINGLE)
-  difficulty  NseDifficulty    @default(INTERMEDIATE)
-  prompt      String
+  sourceKey         String?           @unique
+  moduleId          String
+  objectiveId       String?
+  type              NseQuestionType   @default(SINGLE)
+  difficulty        NseDifficulty     @default(INTERMEDIATE)
+  prompt            String
   // Configuration extract, CLI output or case study shown above the prompt.
-  exhibit     String?
-  explanation String
-  technology  String
-  topic       String
-  reference   String?
-  status      NseContentStatus @default(DRAFT)
-  reviewNotes String?
-  provenance  NseProvenance    @default(AI_DRAFT)
-  module      NseModule        @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  objective   NseObjective?    @relation(fields: [objectiveId], references: [id], onDelete: SetNull)
-  options     NseOption[]
-  examItems   NseExamItem[]
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  exhibit           String?
+  explanation       String
+  technology        String
+  topic             String
+  // A URL, or a citation such as a standard's clause or a law's section.
+  reference         String?
+  style             NseQuestionStyle?
+  learningObjective String?
+  status            NseContentStatus  @default(DRAFT)
+  reviewNotes       String?
+  provenance        NseProvenance     @default(AI_DRAFT)
+  module            NseModule         @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  objective         NseObjective?     @relation(fields: [objectiveId], references: [id], onDelete: SetNull)
+  options           NseOption[]
+  examItems         NseExamItem[]
+  bookmarks         NseBookmark[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
 
   @@index([moduleId, status, difficulty])
   @@index([objectiveId])
@@ -476,6 +490,19 @@ model NseExamItem {
   @@index([questionId, isCorrect])
 }
 
+// Questions a student saved to retry, kept across attempts. "Mark for review" stays per attempt.
+model NseBookmark {
+  userId     String
+  questionId String
+  createdAt  DateTime    @default(now())
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question   NseQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, questionId])
+  @@index([userId, createdAt])
+}
+
+// A module the student has marked complete; GRC's study plan uses it for each month.
 model NseModuleProgress {
   userId      String
   moduleId    String

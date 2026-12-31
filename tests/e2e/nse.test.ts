@@ -1,4 +1,4 @@
-// End-to-end tests of the Fortinet NSE programme against the local docker-compose database only.
+// End-to-end tests of the pathway engine (Fortinet NSE, Microsoft Azure and GRC) against the local docker-compose database only.
 // Requires: docker compose up -d, migrations applied locally, and npm run db:seed-nse run locally.
 import assert from "node:assert/strict";
 import { execSync, spawn, type ChildProcess } from "node:child_process";
@@ -142,6 +142,18 @@ test("existing quiz engine still works alongside NSE", async () => {
   const { quiz, questions } = await created.json();
   assert.equal((await client.post("/api/attempts", { questionId: questions[0].id, selectedLabel: "A", quizSessionId: quiz.id })).status, 200);
   assert.equal((await client.post(`/api/quizzes/${quiz.id}/complete`, {})).status, 200);
+
+  // A whole bank can be taken in one test, and the quiz reloads with every question.
+  const bank = await prisma.question.count({ where: { domain: { certificationId: certification.id } } });
+  assert.ok(bank > 100, "the CCNA bank is larger than the old 100-question cap");
+  const whole = await client.post("/api/quizzes", { certification: certification.slug, mode: "PRACTICE", count: bank });
+  assert.equal(whole.status, 201);
+  const wholeQuiz = await whole.json();
+  assert.equal(wholeQuiz.questions.length, bank);
+  const reloaded = await client.fetch(`/api/quizzes/${wholeQuiz.quiz.id}`);
+  assert.equal(reloaded.status, 200);
+  assert.equal((await reloaded.json()).questions.length, bank);
+  assert.equal((await client.post("/api/quizzes", { certification: certification.slug, mode: "PRACTICE", count: 501 })).status, 400);
 });
 
 test("Azure: all four exams are published with objective-tagged questions, and none leak into Fortinet", async () => {
@@ -175,6 +187,12 @@ test("Azure: all four exams are published with objective-tagged questions, and n
   }
   assert.equal(await prisma.nseQuestion.count({ where: { module: { pathwayId: az104.id }, objectiveId: null } }), 0, "every AZ-104 question is linked to an objective");
 
+  // A whole pathway can be practised in one session.
+  const whole = await startExam(client, { pathway: "az-104", mode: "PRACTICE", count: 500 });
+  const azQuestions = await prisma.nseQuestion.count({ where: { status: "PUBLISHED", module: { pathwayId: az104.id } } });
+  assert.equal((await prisma.nseExamAttempt.findUniqueOrThrow({ where: { id: whole } })).totalQuestions, azQuestions);
+  assert.match(await (await client.fetch("/azure/az-104")).text(), new RegExp(`All ${azQuestions} questions`));
+
   // A practice question on AZ-104 runs through the shared engine and links back to /azure.
   const attemptId = await startExam(client, { pathway: "az-104", mode: "PRACTICE", count: 3 });
   const exam = await (await client.fetch(`/api/nse/exams/${attemptId}?index=0`)).json();
@@ -183,6 +201,96 @@ test("Azure: all four exams are published with objective-tagged questions, and n
   assert.equal(answered.isCorrect, true);
   assert.equal((await client.fetch(`/azure/exam/${attemptId}`)).status, 200);
   assert.match(await (await client.fetch("/azure/dashboard")).text(), /Your Azure progress/);
+});
+
+test("GRC: 300 published questions in six domains, with study tools, exams and progress", { timeout: 300_000 }, async () => {
+  const grc = await prisma.nsePathway.findUniqueOrThrow({
+    where: { slug: "grc-professional" },
+    include: { modules: { orderBy: { sortOrder: "asc" }, include: { examObjectives: true, _count: { select: { questions: true } } } } },
+  });
+  assert.equal(grc.programme, "GRC");
+  assert.deepEqual(grc.modules.map((module) => module._count.questions), [50, 50, 50, 50, 50, 50]);
+  const questions = await prisma.nseQuestion.findMany({ where: { module: { pathwayId: grc.id } }, include: { options: true } });
+  assert.equal(questions.length, 300);
+  for (const question of questions) {
+    assert.match(question.sourceKey ?? "", /^GRC-\d{3}$/);
+    assert.ok(question.status === "PUBLISHED" && question.objectiveId && question.style && question.learningObjective && question.reference, question.sourceKey!);
+    assert.equal(question.options.length, 4, question.sourceKey!);
+    assert.equal(question.options.filter((option) => option.isCorrect).length, 1, question.sourceKey!);
+  }
+
+  const anonymous = new Client();
+  assert.equal((await anonymous.fetch("/grc")).status, 200);
+  assert.equal((await anonymous.fetch("/grc/study-plan")).status, 200);
+  assert.match((await anonymous.fetch("/grc/dashboard")).headers.get("location")!, /\/(register|login)/);
+
+  const { client, id: userId } = await user("grc");
+  const landing = await (await client.fetch("/grc")).text();
+  assert.match(landing, /GRC certification preparation/);
+  assert.match(landing, /isn(&#x27;|')t affiliated with or endorsed by ISO/);
+  for (const path of ["/grc/grc-professional", ...grc.modules.map((module) => `/grc/grc-professional/${module.slug}`)]) assert.equal((await client.fetch(path)).status, 200, path);
+  for (const path of ["/fortinet/grc-professional", "/azure/grc-professional", "/grc/nse-4", "/grc/az-104"]) assert.equal((await client.fetch(path)).status, 404, path);
+  for (const path of ["/certifications", "/practice", "/"]) assert.match(await (await client.fetch(path)).text(), /Governance, Risk &amp; Compliance/, path);
+  for (const path of ["/fortinet", "/azure"]) assert.doesNotMatch(await (await client.fetch(path)).text(), /Governance, Risk/, path);
+
+  // Practice by domain and difficulty: every Advanced question in Domain 1, and nothing else.
+  const advanced = await startExam(client, { pathway: "grc-professional", mode: "PRACTICE", module: "governance", difficulty: "ADVANCED", count: 500 });
+  const advancedItems = await prisma.nseExamItem.findMany({ where: { attemptId: advanced }, include: { question: { select: { difficulty: true, moduleId: true } } } });
+  const governance = grc.modules[0];
+  assert.equal(advancedItems.length, await prisma.nseQuestion.count({ where: { moduleId: governance.id, difficulty: "ADVANCED" } }));
+  assert.ok(advancedItems.every((item) => item.question.difficulty === "ADVANCED" && item.question.moduleId === governance.id));
+  assert.equal((await client.post("/api/nse/exams", { pathway: "grc-professional", mode: "MOCK", difficulty: "ADVANCED" })).status, 400);
+
+  // Immediate feedback includes the reference and learning objective.
+  const practice = await startExam(client, { pathway: "grc-professional", mode: "PRACTICE", count: 3 });
+  const current = await (await client.fetch(`/api/nse/exams/${practice}?index=0`)).json();
+  assert.equal(current.attempt.pathway.programme, "GRC");
+  assert.match(current.question.code, /^GRC-\d{3}$/);
+  const reveal = (await (await client.post(`/api/nse/exams/${practice}/answer`, { index: 0, response: await wrongAnswer(practice, 0) })).json());
+  assert.equal(reveal.isCorrect, false);
+  assert.ok(reveal.reveal.learningObjective && reveal.reveal.reference);
+  await client.post(`/api/nse/exams/${practice}/answer`, { index: 1, response: await correctAnswer(practice, 1) });
+  assert.equal((await client.post(`/api/nse/exams/${practice}/submit`, {})).status, 200);
+  const review = await (await client.fetch(`/api/nse/exams/${practice}`)).json();
+  assert.ok(review.results.every((result: { code: string }) => /^GRC-\d{3}$/.test(result.code)));
+
+  // Bookmarks last beyond the attempt and can be retried; incorrect questions can be retried too.
+  assert.equal((await client.post(`/api/nse/exams/${practice}/bookmark`, { index: 1, bookmarked: true })).status, 200);
+  const [wrongItem, bookmarkedItem, skippedItem] = await Promise.all([0, 1, 2].map((sortOrder) => prisma.nseExamItem.findUniqueOrThrow({ where: { attemptId_sortOrder: { attemptId: practice, sortOrder } } })));
+  assert.ok(await prisma.nseBookmark.findUnique({ where: { userId_questionId: { userId, questionId: bookmarkedItem.questionId } } }));
+  const retryBookmarks = await startExam(client, { pathway: "grc-professional", mode: "PRACTICE", source: "BOOKMARKED", count: 500 });
+  assert.deepEqual((await prisma.nseExamItem.findMany({ where: { attemptId: retryBookmarks } })).map((item) => item.questionId), [bookmarkedItem.questionId]);
+  const retryWrong = await startExam(client, { pathway: "grc-professional", mode: "PRACTICE", source: "INCORRECT", count: 500 });
+  // The unanswered third question was marked incorrect on submission, so it's retried too.
+  assert.deepEqual((await prisma.nseExamItem.findMany({ where: { attemptId: retryWrong } })).map((item) => item.questionId).sort(), [wrongItem.questionId, skippedItem.questionId].sort());
+  const { client: other } = await user("grc-other");
+  assert.equal((await other.post(`/api/nse/exams/${practice}/bookmark`, { index: 0, bookmarked: true })).status, 404);
+  assert.equal(await prisma.nseBookmark.count({ where: { user: { email: { startsWith: "nse.grc-other." } } } }), 0);
+
+  // The 100-question exam: 120 minutes, drawn evenly across domains, answers shuffled per attempt.
+  const full = await startExam(client, { pathway: "grc-professional", mode: "MOCK" });
+  const fullAttempt = await prisma.nseExamAttempt.findUniqueOrThrow({ where: { id: full }, include: { items: { include: { question: { select: { moduleId: true } } } } } });
+  assert.equal(fullAttempt.totalQuestions, 100);
+  assert.ok(Math.abs(fullAttempt.deadlineAt!.getTime() - fullAttempt.startedAt.getTime() - 120 * 60_000) < 60_000);
+  const perDomain = Object.values(fullAttempt.items.reduce<Record<string, number>>((tally, item) => ({ ...tally, [item.question.moduleId]: (tally[item.question.moduleId] ?? 0) + 1 }), {}));
+  assert.equal(perDomain.length, 6);
+  assert.ok(perDomain.every((count) => count >= 16 && count <= 17), JSON.stringify(perDomain));
+  assert.ok(fullAttempt.items.some((item) => item.optionOrder.join("") !== "ABCD"), "answer order is shuffled");
+  const half = await startExam(client, { pathway: "grc-professional", mode: "MOCK", count: 50 });
+  const halfAttempt = await prisma.nseExamAttempt.findUniqueOrThrow({ where: { id: half } });
+  assert.equal(halfAttempt.totalQuestions, 50);
+  assert.ok(Math.abs(halfAttempt.deadlineAt!.getTime() - halfAttempt.startedAt.getTime() - 60 * 60_000) < 60_000);
+
+  // The study plan records months, and the dashboard shows GRC statistics.
+  assert.equal((await client.post("/api/nse/progress", { pathway: "grc-professional", module: "governance", completed: true })).status, 200);
+  assert.ok(await prisma.nseModuleProgress.findUnique({ where: { userId_moduleId: { userId, moduleId: governance.id } } }));
+  assert.match(await (await client.fetch("/grc/study-plan")).text(), /1 of 6 months complete/);
+  const dashboard = await (await client.fetch("/grc/dashboard")).text();
+  assert.match(dashboard, /Your GRC progress/);
+  assert.match(dashboard, /Accuracy by difficulty/);
+  assert.match(dashboard, /Previous attempts/);
+  assert.equal((await client.post("/api/nse/progress", { pathway: "grc-professional", module: "governance", completed: false })).status, 200);
+  assert.equal((await client.post("/api/nse/progress", { pathway: "grc-professional", module: "not-a-domain", completed: true })).status, 404);
 });
 
 test("signed-out visitors can't use protected NSE features", async () => {

@@ -1,4 +1,4 @@
-// Adds the Fortinet NSE and Microsoft Azure programmes. It only inserts what's missing and never edits existing rows,
+// Adds the Fortinet NSE, Microsoft Azure and GRC programmes. It only inserts what's missing and never edits existing rows,
 // so running it again can't overwrite an editor's changes or touch other certifications.
 import { PrismaNeon } from "@prisma/adapter-neon";
 import { PrismaClient } from "@prisma/client";
@@ -6,18 +6,21 @@ import { configureNeonForLocal } from "../src/lib/neon-local";
 import { labDefinitionSchema } from "../src/lib/nse/lab-engine";
 import { nsePathways, toOptions } from "./nse/content";
 import { azurePathways } from "./azure/pathways";
+import { grcPathways } from "./grc/pathway";
 import { nseLabs } from "./nse/labs";
 
 configureNeonForLocal(process.env.DATABASE_URL);
 const prisma = new PrismaClient({ adapter: new PrismaNeon({ connectionString: process.env.DATABASE_URL }) });
 const CHECKED = new Date("2026-10-31T00:00:00Z");
 const AZURE_CHECKED = new Date("2026-11-12T00:00:00Z");
+const GRC_CHECKED = new Date("2026-12-31T00:00:00Z");
+const PATHWAYS = [...nsePathways, ...azurePathways, ...grcPathways];
 
 async function main() {
   let questionsAdded = 0;
   let objectivesAdded = 0;
-  // Fortinet keeps its existing sort orders; Azure follows on after it.
-  for (const [pathwayIndex, seed] of [...nsePathways, ...azurePathways].entries()) {
+  // Fortinet keeps its existing sort orders; Azure and then GRC follow on after it.
+  for (const [pathwayIndex, seed] of PATHWAYS.entries()) {
     const pathway = await prisma.nsePathway.findUnique({ where: { slug: seed.slug } }) ?? await prisma.nsePathway.create({
       data: {
         slug: seed.slug,
@@ -38,7 +41,7 @@ async function main() {
         questionTarget: seed.target,
         sortOrder: pathwayIndex + 1,
         status: seed.status ?? "PUBLISHED",
-        sourcesCheckedAt: seed.programme === "AZURE" ? AZURE_CHECKED : CHECKED,
+        sourcesCheckedAt: seed.programme === "AZURE" ? AZURE_CHECKED : seed.programme === "GRC" ? GRC_CHECKED : CHECKED,
         skillsAsOf: seed.skillsAsOf ? new Date(`${seed.skillsAsOf}T00:00:00Z`) : null,
       },
     });
@@ -72,7 +75,8 @@ async function main() {
       const objectiveIds = new Map((await prisma.nseObjective.findMany({ where: { moduleId: module.id }, select: { id: true, slug: true } })).map((row) => [row.slug, row.id]));
       const known = new Set((await prisma.nseQuestion.findMany({ where: { moduleId: module.id }, select: { sourceKey: true } })).map((row) => row.sourceKey));
       for (const [questionIndex, question] of seedModule.questions.entries()) {
-        const sourceKey = `${seed.slug}/${seedModule.slug}/${questionIndex + 1}`;
+        // A question with its own public ID keeps it as its key; others are keyed by position.
+        const sourceKey = question.id ?? `${seed.slug}/${seedModule.slug}/${questionIndex + 1}`;
         if (known.has(sourceKey)) continue;
         await prisma.nseQuestion.create({
           data: {
@@ -86,7 +90,9 @@ async function main() {
             explanation: question.e,
             technology: question.tech,
             topic: question.topic,
-            reference: seedModule.sources[0],
+            reference: question.ref ?? seedModule.sources[0],
+            style: question.style,
+            learningObjective: question.lo,
             status: seed.status ?? "PUBLISHED",
             options: { create: toOptions(question) },
           },
@@ -97,7 +103,7 @@ async function main() {
   }
 
   // Prerequisites link pathways, so they're added once every pathway exists.
-  for (const seed of [...nsePathways, ...azurePathways]) {
+  for (const seed of PATHWAYS) {
     for (const requirement of seed.requires ?? []) {
       const [pathway, required] = await Promise.all([
         prisma.nsePathway.findUniqueOrThrow({ where: { slug: seed.slug }, select: { id: true } }),

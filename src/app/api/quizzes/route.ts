@@ -5,10 +5,13 @@ import { recordEvent } from "@/lib/analytics/record";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
+// High enough for any current bank in one test; the server still serves only what's available.
+const MAX_QUESTIONS = 500;
+
 const createQuizSchema = z.object({
   certification: z.string().min(1),
   mode: z.enum(["PRACTICE", "TIMED", "CUSTOM"]),
-  count: z.number().int().min(1).max(100),
+  count: z.number().int().min(1).max(MAX_QUESTIONS),
   difficulty: z.enum(["EASY", "MEDIUM", "HARD"]).optional(),
   domain: z.string().optional(),
   search: z.string().trim().max(120).optional(),

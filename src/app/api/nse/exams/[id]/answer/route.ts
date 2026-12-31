@@ -7,7 +7,8 @@ import { gradeResponse, isResponseShapeValid, responseSchema, toReveal, type Gra
 import { prisma } from "@/lib/prisma";
 
 const schema = z.object({
-  index: z.number().int().min(0).max(100),
+  // Matches the largest exam POST /api/nse/exams can create.
+  index: z.number().int().min(0).max(499),
   response: responseSchema.optional(),
   flagged: z.boolean().optional(),
 });
@@ -29,7 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const item = await prisma.nseExamItem.findUnique({
     where: { attemptId_sortOrder: { attemptId: id, sortOrder: parsed.data.index } },
-    select: { id: true, answeredAt: true, question: { select: { type: true, explanation: true, technology: true, topic: true, reference: true, options: { select: { label: true, text: true, rationale: true, isCorrect: true, position: true, matchTo: true } } } } },
+    select: { id: true, answeredAt: true, question: { select: { type: true, explanation: true, technology: true, topic: true, reference: true, learningObjective: true, options: { select: { label: true, text: true, rationale: true, isCorrect: true, position: true, matchTo: true } } } } },
   });
   if (!item) return NextResponse.json({ error: "Question not found." }, { status: 404 });
 

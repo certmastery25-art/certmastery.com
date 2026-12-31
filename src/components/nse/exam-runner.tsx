@@ -2,20 +2,39 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { programmeOf } from "@/lib/nse/programmes";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Clock3, Flag, GripVertical, LoaderCircle, X } from "lucide-react";
+import { programmeOf, type Programme } from "@/lib/nse/programmes";
+import { StartExam } from "@/components/nse/start-exam";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bookmark, BookmarkCheck, Check, Clock3, Flag, GripVertical, LoaderCircle, X } from "lucide-react";
 
 type Mode = "PRACTICE" | "MOCK" | "READINESS";
 type Answer = string[] | Record<string, string>;
 type RevealOption = { label: string; text: string; rationale: string; isCorrect: boolean; position: number | null; matchTo: string | null };
-type Reveal = { explanation: string; technology: string; topic: string; reference: string | null; options: RevealOption[] };
-type Question = { type: "SINGLE" | "MULTIPLE" | "MATCHING" | "ORDERING"; prompt: string; exhibit: string | null; difficulty: string; options: { label: string; text: string }[]; selectCount: number | null; targets: string[] | null };
-type Attempt = { id: string; mode: Mode; totalQuestions: number; correctAnswers: number; deadlineAt: string | null; submittedAt: string | null; serverNow: string; pathway: { slug: string; title: string; programme: "FORTINET" | "AZURE" } };
-type Result = Reveal & { response: Answer | null; isCorrect: boolean | null; flagged: boolean; type: Question["type"]; prompt: string; exhibit: string | null; difficulty: string; module: { title: string; slug: string } };
-type Loaded = { attempt: Attempt; results?: Result[]; statuses?: { answered: boolean; flagged: boolean }[]; index?: number; question?: Question; response?: Answer | null; flagged?: boolean; isCorrect?: boolean | null; reveal?: Reveal };
+type Reveal = { explanation: string; technology: string; topic: string; reference: string | null; learningObjective?: string | null; options: RevealOption[] };
+type Style = "SCENARIO" | "CONCEPTUAL" | "PRACTICAL" | "ANALYTICAL";
+type Question = { type: "SINGLE" | "MULTIPLE" | "MATCHING" | "ORDERING"; prompt: string; exhibit: string | null; difficulty: string; options: { label: string; text: string }[]; selectCount: number | null; targets: string[] | null; code?: string | null; style?: Style | null };
+type Attempt = { id: string; mode: Mode; totalQuestions: number; correctAnswers: number; deadlineAt: string | null; submittedAt: string | null; serverNow: string; pathway: { slug: string; title: string; programme: Programme["key"] } };
+type Result = Reveal & { response: Answer | null; isCorrect: boolean | null; flagged: boolean; bookmarked?: boolean; code?: string | null; style?: Style | null; type: Question["type"]; prompt: string; exhibit: string | null; difficulty: string; module: { title: string; slug: string } };
+type Loaded = { attempt: Attempt; results?: Result[]; statuses?: { answered: boolean; flagged: boolean }[]; index?: number; question?: Question; response?: Answer | null; flagged?: boolean; bookmarked?: boolean; isCorrect?: boolean | null; reveal?: Reveal };
 
 const MODE_LABEL: Record<Mode, string> = { PRACTICE: "Practice", MOCK: "Timed mock exam", READINESS: "Readiness assessment" };
-const DISCLAIMER = "This is CertMastery's own assessment with original questions. It isn't a Fortinet exam, and its score doesn't predict or guarantee an official result.";
+const STYLE_LABEL: Record<Style, string> = { SCENARIO: "Scenario-based", CONCEPTUAL: "Conceptual", PRACTICAL: "Practical application", ANALYTICAL: "Analytical" };
+const DIFFICULTIES = ["BEGINNER", "INTERMEDIATE", "ADVANCED", "EXPERT"] as const;
+const disclaimer = (programme: Programme) => `This is CertMastery's own assessment with original questions. ${programme.examNote}`;
+
+async function saveBookmark(attemptId: string, index: number, bookmarked: boolean) {
+  const response = await fetch(`/api/nse/exams/${attemptId}/bookmark`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ index, bookmarked }) }).catch(() => null);
+  return Boolean(response?.ok);
+}
+
+function BookmarkButton({ attemptId, index, initial }: { attemptId: string; index: number; initial: boolean }) {
+  const [on, setOn] = useState(initial);
+  useEffect(() => setOn(initial), [initial, index]);
+  return (
+    <button type="button" className={`nse-flag ${on ? "nse-bookmark-on" : ""}`} aria-pressed={on} onClick={async () => { const next = !on; setOn(next); if (!(await saveBookmark(attemptId, index, next))) setOn(!next); }}>
+      {on ? <BookmarkCheck size={14} /> : <Bookmark size={14} />} {on ? "Bookmarked" : "Bookmark"}
+    </button>
+  );
+}
 
 function formatTime(seconds: number) {
   const minutes = Math.floor(seconds / 60);
@@ -36,7 +55,8 @@ function RevealPanel({ reveal, isCorrect, type }: { reveal: Reveal; isCorrect: b
           </li>
         ))}
       </ul>
-      <p className="nse-reveal-meta">{reveal.technology === reveal.topic ? reveal.topic : `${reveal.technology} · ${reveal.topic}`}{reveal.reference ? <> · <a className="text-link" href={reveal.reference} target="_blank" rel="noreferrer">Reference</a></> : null}</p>
+      {reveal.learningObjective && <p className="nse-reveal-meta"><strong>Learning objective:</strong> {reveal.learningObjective}</p>}
+      <p className="nse-reveal-meta">{reveal.technology === reveal.topic ? reveal.topic : `${reveal.technology} · ${reveal.topic}`}{reveal.reference ? /^https?:\/\//.test(reveal.reference) ? <> · <a className="text-link" href={reveal.reference} target="_blank" rel="noreferrer">Reference</a></> : <> · Reference: {reveal.reference}</> : null}</p>
     </div>
   );
 }
@@ -128,17 +148,39 @@ function AnswerInput({ question, answer, onChange, disabled }: { question: Quest
   );
 }
 
-function Results({ attempt, results }: { attempt: Attempt; results: Result[] }) {
-  const percent = attempt.totalQuestions ? Math.round((attempt.correctAnswers / attempt.totalQuestions) * 100) : 0;
-  const topics = new Map<string, { title: string; slug: string; correct: number; total: number }>();
+type ReviewFilter = "ALL" | "INCORRECT" | "UNANSWERED" | "FLAGGED" | "BOOKMARKED";
+const FILTER_LABEL: Record<ReviewFilter, string> = { ALL: "All", INCORRECT: "Incorrect", UNANSWERED: "Unanswered", FLAGGED: "Marked for review", BOOKMARKED: "Bookmarked" };
+
+function scoreRows<T extends string>(results: Result[], key: (result: Result) => T) {
+  const rows = new Map<T, { correct: number; total: number }>();
   for (const result of results) {
-    const row = topics.get(result.module.slug) ?? { ...result.module, correct: 0, total: 0 };
+    const row = rows.get(key(result)) ?? { correct: 0, total: 0 };
     row.total += 1;
     if (result.isCorrect) row.correct += 1;
-    topics.set(result.module.slug, row);
+    rows.set(key(result), row);
   }
-  const rows = [...topics.values()].sort((a, b) => a.correct / a.total - b.correct / b.total);
+  return rows;
+}
+
+function Results({ attempt, results }: { attempt: Attempt; results: Result[] }) {
+  const programme = programmeOf(attempt.pathway.programme);
+  const [filter, setFilter] = useState<ReviewFilter>("ALL");
+  const percent = attempt.totalQuestions ? Math.round((attempt.correctAnswers / attempt.totalQuestions) * 100) : 0;
+  const modules = new Map(results.map((result) => [result.module.slug, result.module]));
+  const rows = [...scoreRows(results, (result) => result.module.slug)].map(([slug, row]) => ({ ...modules.get(slug)!, ...row })).sort((a, b) => a.correct / a.total - b.correct / b.total);
   const weak = rows.filter((row) => row.correct / row.total < 0.7);
+  const byDifficulty = scoreRows(results, (result) => result.difficulty);
+  const unanswered = results.filter((result) => result.response === null).length;
+  const incorrect = results.filter((result) => !result.isCorrect).length - unanswered;
+  const matches: Record<ReviewFilter, (result: Result) => boolean> = {
+    ALL: () => true,
+    INCORRECT: (result) => !result.isCorrect,
+    UNANSWERED: (result) => result.response === null,
+    FLAGGED: (result) => result.flagged,
+    BOOKMARKED: (result) => Boolean(result.bookmarked),
+  };
+  const filters = (Object.keys(FILTER_LABEL) as ReviewFilter[]).filter((key) => key !== "BOOKMARKED" || programme.studyTools);
+  const pathwayHref = `${programme.base}/${attempt.pathway.slug}`;
   return (
     <section className="nse-results" aria-labelledby="nse-result-heading">
       <p className="eyebrow">{MODE_LABEL[attempt.mode]} complete</p>
@@ -147,30 +189,58 @@ function Results({ attempt, results }: { attempt: Attempt; results: Result[] }) 
         <div className="result-score"><strong>{percent}<small>%</small></strong><span>Score</span></div>
         <div className="result-divider" />
         <div className="result-score"><strong>{attempt.correctAnswers}<small>/{attempt.totalQuestions}</small></strong><span>Fully correct</span></div>
+        {programme.studyTools && <><div className="result-divider" /><div className="result-score"><strong>{incorrect}</strong><span>Incorrect</span></div><div className="result-divider" /><div className="result-score"><strong>{unanswered}</strong><span>Unanswered</span></div></>}
       </div>
-      <p className="nse-disclaimer">{DISCLAIMER} Answers count only when fully correct, which matches Fortinet&apos;s stated marking for its exams.</p>
+      <p className="nse-disclaimer">{disclaimer(programme)} {programme.markingNote}</p>
 
-      <h2>Scores by topic</h2>
+      <h2>Scores by {programme.studyTools ? "domain" : "topic"}</h2>
       <div className="nse-topic-scores">
         {rows.map((row) => {
           const value = Math.round((row.correct / row.total) * 100);
-          return <div key={row.slug}><Link className="text-link" href={`${programmeOf(attempt.pathway.programme).base}/${attempt.pathway.slug}/${row.slug}`}>{row.title}</Link><span>{row.correct}/{row.total} ({value}%)</span><div className="accuracy-track"><span style={{ width: `${value}%` }} /></div></div>;
+          return <div key={row.slug}><Link className="text-link" href={`${pathwayHref}/${row.slug}`}>{row.title}</Link><span>{row.correct}/{row.total} ({value}%)</span><div className="accuracy-track"><span style={{ width: `${value}%` }} /></div></div>;
         })}
       </div>
-      {weak.length > 0 && <div className="nse-recommend"><h2>Practise these next</h2><ul>{weak.map((row) => <li key={row.slug}><Link className="text-link" href={`${programmeOf(attempt.pathway.programme).base}/${attempt.pathway.slug}/${row.slug}`}>{row.title}</Link></li>)}</ul></div>}
+      {programme.studyTools && (
+        <>
+          <h2>Scores by difficulty</h2>
+          <div className="nse-topic-scores">
+            {DIFFICULTIES.filter((level) => byDifficulty.has(level)).map((level) => {
+              const row = byDifficulty.get(level)!;
+              const value = Math.round((row.correct / row.total) * 100);
+              return <div key={level}><span className="nse-capitalise">{level.toLowerCase()}</span><span>{row.correct}/{row.total} ({value}%)</span><div className="accuracy-track"><span style={{ width: `${value}%` }} /></div></div>;
+            })}
+          </div>
+        </>
+      )}
+      {weak.length > 0 && <div className="nse-recommend"><h2>Practise these next</h2><ul>{weak.map((row) => <li key={row.slug}><Link className="text-link" href={`${pathwayHref}/${row.slug}`}>{row.title}</Link></li>)}</ul></div>}
 
       <h2>Review your answers</h2>
+      <div className="nse-review-filters" role="group" aria-label="Show questions">
+        {filters.map((key) => {
+          const count = results.filter(matches[key]).length;
+          return <button key={key} type="button" className={filter === key ? "nse-filter-on" : ""} aria-pressed={filter === key} onClick={() => setFilter(key)}>{FILTER_LABEL[key]} <span>{count}</span></button>;
+        })}
+      </div>
       <div className="nse-review-list">
-        {results.map((result, index) => (
+        {results.map((result, index) => matches[filter](result) && (
           <details key={index} className="nse-review-item">
-            <summary>{result.isCorrect ? <Check size={16} className="nse-right" aria-label="Correct" /> : <X size={16} className="nse-wrong" aria-label="Incorrect" />}<span>Question {index + 1}: {result.prompt}</span></summary>
+            <summary>{result.isCorrect ? <Check size={16} className="nse-right" aria-label="Correct" /> : <X size={16} className="nse-wrong" aria-label="Incorrect" />}<span>Question {index + 1}{result.code ? ` (${result.code})` : ""}: {result.prompt}</span></summary>
+            {programme.studyTools && <div className="question-meta nse-review-meta"><span className="nse-difficulty">{result.difficulty.toLowerCase()}{result.style ? ` · ${STYLE_LABEL[result.style].toLowerCase()}` : ""} · {result.module.title}</span><BookmarkButton attemptId={attempt.id} index={index} initial={Boolean(result.bookmarked)} /></div>}
             <Exhibit text={result.exhibit} />
             <p className="nse-your-answer">Your answer: {result.response === null ? "not answered" : Array.isArray(result.response) ? result.response.map((label) => result.options.find((option) => option.label === label)?.text).join(result.type === "ORDERING" ? " → " : "; ") : Object.entries(result.response).map(([label, target]) => `${result.options.find((option) => option.label === label)?.text} → ${target}`).join("; ")}</p>
             <RevealPanel reveal={result} isCorrect={result.isCorrect} type={result.type} />
           </details>
         ))}
+        {!results.some(matches[filter]) && <p className="nse-disclaimer">No questions in this view.</p>}
       </div>
-      <div className="result-actions"><Link className="button button-primary" href={`${programmeOf(attempt.pathway.programme).base}/${attempt.pathway.slug}`}>Back to pathway <ArrowRight size={16} /></Link><Link className="button button-secondary" href={`${programmeOf(attempt.pathway.programme).base}/dashboard`}>View dashboard</Link></div>
+      {programme.studyTools && results.some((result) => !result.isCorrect) && (
+        <div className="nse-card nse-retry">
+          <h2>Retry what you missed</h2>
+          <p>Practise every question you&apos;ve most recently answered incorrectly in this programme, including these, with explanations after each one.</p>
+          <StartExam base={programme.base} pathway={attempt.pathway.slug} mode="PRACTICE" source="INCORRECT" count={500} label="Retry incorrect questions" signedIn />
+        </div>
+      )}
+      <div className="result-actions"><Link className="button button-primary" href={programme.studyTools ? programme.base : pathwayHref}>{programme.studyTools ? `Back to ${programme.short}` : "Back to pathway"} <ArrowRight size={16} /></Link><Link className="button button-secondary" href={`${programme.base}/dashboard`}>View dashboard</Link></div>
     </section>
   );
 }
@@ -234,6 +304,7 @@ export function NseExamRunner({ attemptId }: { attemptId: string }) {
   const { attempt, question, statuses = [], index = 0 } = data;
   if (!question) return null;
   const practice = attempt.mode === "PRACTICE";
+  const programme = programmeOf(attempt.pathway.programme);
   const revealed = practice && Boolean(data.reveal);
 
   async function save(next: Answer, reveal = false) {
@@ -267,7 +338,7 @@ export function NseExamRunner({ attemptId }: { attemptId: string }) {
   return (
     <section className="nse-exam" aria-labelledby="question-heading">
       <div className="quiz-topline">
-        <Link href={`${programmeOf(attempt.pathway.programme).base}/${attempt.pathway.slug}`} className="quiz-back"><ArrowLeft size={16} /> {attempt.pathway.title}</Link>
+        <Link href={programme.studyTools ? programme.base : `${programme.base}/${attempt.pathway.slug}`} className="quiz-back"><ArrowLeft size={16} /> {attempt.pathway.title}</Link>
         <div className="quiz-mode-label">{MODE_LABEL[attempt.mode]}</div>
         {remaining !== null ? <div className={`quiz-timer ${remaining < 60 ? "timer-urgent" : ""}`} role="timer" aria-label={`Time remaining ${formatTime(remaining)}`}><Clock3 size={16} />{formatTime(remaining)}</div> : <span className="quiz-timer-space" />}
       </div>
@@ -276,7 +347,9 @@ export function NseExamRunner({ attemptId }: { attemptId: string }) {
         <div className="nse-exam-main" aria-busy={loading}>
           <div className="question-meta">
             <span className="domain-chip">Question {index + 1} of {attempt.totalQuestions}</span>
-            <span className="nse-difficulty">{question.difficulty.toLowerCase()}</span>
+            {question.code && <span className="nse-difficulty">{question.code}</span>}
+            <span className="nse-difficulty">{question.difficulty.toLowerCase()}{question.style ? ` · ${STYLE_LABEL[question.style].toLowerCase()}` : ""}</span>
+            {programme.studyTools && <BookmarkButton attemptId={attemptId} index={index} initial={Boolean(data.bookmarked)} />}
             <button type="button" className={`nse-flag ${data.flagged ? "nse-flag-on" : ""}`} aria-pressed={Boolean(data.flagged)} onClick={() => void toggleFlag()}><Flag size={14} /> {data.flagged ? "Marked for review" : "Mark for review"}</button>
           </div>
           <Exhibit text={question.exhibit} />
@@ -313,7 +386,7 @@ export function NseExamRunner({ attemptId }: { attemptId: string }) {
               <button className="button button-secondary" type="button" onClick={() => setConfirming(false)}>Keep working</button>
             </div>
           )}
-          {!practice && <p className="nse-disclaimer">{DISCLAIMER}</p>}
+          {!practice && <p className="nse-disclaimer">{disclaimer(programme)}</p>}
         </aside>
       </div>
     </section>

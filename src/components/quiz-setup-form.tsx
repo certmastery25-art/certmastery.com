@@ -10,7 +10,7 @@ import { useQuizStore, type QuizMode, type QuizQuestion } from "@/stores/quiz-st
 
 const setupSchema = z.object({
   mode: z.enum(["PRACTICE", "TIMED", "CUSTOM"]),
-  count: z.number().int().min(1).max(100),
+  count: z.number().int().min(1).max(500),
   domain: z.string().optional(),
   difficulty: z.enum(["ANY", "EASY", "MEDIUM", "HARD"]),
   search: z.string().trim().max(120),
@@ -89,8 +89,11 @@ export function QuizSetupForm({
 
       <div className="setup-fields">
         <label className="field-label">Question count
-          <input className="text-input" type="number" min={1} max={100} inputMode="numeric" {...register("count", { valueAsNumber: true })} aria-invalid={!!errors.count} />
-          <span className="field-hint">Up to {questionCount} available in this question bank.</span>
+          <span className="count-row">
+            <input className="text-input" type="number" min={1} max={Math.max(questionCount, 1)} inputMode="numeric" {...register("count", { valueAsNumber: true })} aria-invalid={!!errors.count} />
+            {questionCount > 0 && <button className="button button-secondary button-small" type="button" onClick={() => setValue("count", questionCount, { shouldValidate: true })}>All {questionCount}</button>}
+          </span>
+          <span className="field-hint">Up to {questionCount} available in this question bank. Filters may reduce it.</span>
         </label>
         <label className="field-label">Difficulty
           <select className="text-input select-input" {...register("difficulty")}>
@@ -110,7 +113,7 @@ export function QuizSetupForm({
           <input className="text-input" type="search" placeholder="Try a topic or keyword" {...register("search")} />
         </label>
       </div>
-      {errors.count && <p className="field-error" role="alert">Enter a number between 1 and 100.</p>}
+      {errors.count && <p className="field-error" role="alert">Enter a number between 1 and {Math.max(questionCount, 1)}.</p>}
       {formError && <p className="form-alert" role="alert">{formError}</p>}
       <button className="button button-primary setup-submit" type="submit" disabled={pending || questionCount === 0}>
         {pending ? <LoaderCircle className="spin" size={17} /> : <ArrowRight size={17} />}

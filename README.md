@@ -44,6 +44,19 @@ Email and password registration/sign-in work locally. Google sign-in is optional
 - **Review:** a module's `lastReviewedAt` stays empty until it's set in the database after a qualified person reviews the module. Students see the review status.
 - **Tests:** `npm test` runs the unit tests. `npm run test:e2e` needs the local docker-compose database, migrated and seeded with both `npm run db:seed` and `npm run db:seed-nse`.
 
+## GRC: Governance, Risk & Compliance
+
+`/grc` holds the GRC programme: one pathway (`grc-professional`) of six domains with 50 original questions each, 300 in all. It runs on the same pathway engine as Fortinet and Azure, so marking, exams and progress work the same way.
+
+- **Content** lives in `prisma/grc/`. Each domain's questions are in `prisma/grc/questions/d1-governance.ts` to `d6-continuity.ts`, and `prisma/grc/pathway.ts` defines the domains and their topics. Each question has a permanent public ID (`GRC-001` to `GRC-300`), which is also its seed key, so never renumber or reuse one. Add new questions with the next unused ID.
+- **Each question** has four options and one correct answer, a reason for every option, an explanation, a difficulty, a style (scenario, conceptual, practical or analytical), the framework it applies, a clause or general reference, and a learning objective. `prisma/grc/helpers.ts` places the correct answer in rotating positions, and options are shuffled again for every attempt.
+- **References:** cite a clause, control, article or section only after checking it against the current text: ISO/IEC 27001:2022, ISO 22301:2019, ISO 31000:2018, ISO 19011:2018, COBIT 2019, NIST CSF 2.0, the GDPR, PCI DSS v4.0.1 and the Kenya Data Protection Act, 2019. Where you can't check one, give a general reference instead. Keep Kenyan law, the GDPR (which applies to Kenyan organisations only in the cases it sets out) and voluntary standards distinct.
+- **Independence:** the programme isn't affiliated with or endorsed by ISO, ISACA, NIST, the IIA or any certification body, and its questions aren't from CISA, CRISC, CISM or any other real exam. Keep that wording on `/grc` and in the pathway's `officialSpec`.
+- **Study tools** are switched on by `studyTools` in `src/lib/nse/programmes.ts`: the practice builder (domain, difficulty, and all, new, incorrect or bookmarked questions), a 50-question practice exam (60 minutes) and the full 100-question exam (120 minutes), review filters, and bookmarks (`NseBookmark`) that last beyond an attempt.
+- **Progress:** `/grc/dashboard` shows questions attempted, correct and incorrect, accuracy by domain and difficulty, weak topics and every previous attempt. `/grc/study-plan` maps months 1 to 6 to the six domains (`src/lib/grc/study-plan.ts`), and a completed month is stored as `NseModuleProgress`.
+- **Tests:** `tests/unit/grc.test.ts` checks the count, IDs, balance of difficulty and style, completeness, duplicates, answer-length and position bias, and reference formats. The GRC end-to-end test is in `tests/e2e/nse.test.ts`.
+- **Review:** questions are stored as `AI_DRAFT` until a qualified person reviews them.
+
 ## Database
 
 Development and production both use Neon PostgreSQL through `prisma/schema.prisma` and the Neon driver adapter. The schema contains users, NextAuth accounts/sessions, certifications, domains, questions/options, quiz sessions, ordered quiz questions, attempts, and saved lab completions.

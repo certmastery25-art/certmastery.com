@@ -12,6 +12,8 @@ function isAccountOnlyPath(pathname: string) {
     || pathname === "/fortinet/dashboard"
     || pathname.startsWith("/azure/exam/")
     || pathname === "/azure/dashboard"
+    || pathname.startsWith("/grc/exam/")
+    || pathname === "/grc/dashboard"
     || pathname.startsWith("/api/nse/")
     || pathname === "/api/questions"
     || pathname.startsWith("/api/quizzes")

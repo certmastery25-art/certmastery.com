@@ -780,6 +780,9 @@ button.admin-link { padding: 0; border: 0; background: none; cursor: pointer; }
 .nse-objective-list h3 { margin: 0 0 6px; font-size: 15px; }
 .nse-objective-list ul { padding-left: 18px; margin: 0; color: var(--text-2); font-size: 14px; list-style: disc; }
 .nse-objective-list ul li { margin-bottom: 3px; }
+.count-row { display: flex; gap: 8px; align-items: center; }
+.count-row .text-input { flex: 1; min-width: 0; }
+.count-row .button { flex: none; white-space: nowrap; }
 .nse-hero { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: center; margin-bottom: 20px; }
 .nse-hero h1 { margin: 0; font-size: clamp(30px, 4vw, 42px); font-weight: 700; line-height: 1.15; }
 .nse-tagline { margin: 12px 0; color: var(--primary); font-size: 18px; font-weight: 600; }
@@ -941,6 +944,37 @@ button.admin-link { padding: 0; border: 0; background: none; cursor: pointer; }
 .nse-breakdown dd { margin: 0; font-weight: 650; }
 .nse-empty { min-height: 200px; }
 .nse-history-link { margin: -16px 0 24px; }
+/* GRC programme and the pathway engine's study tools */
+.grc-page { --primary: #6d3fa6; --primary-hover: #57318a; --primary-soft: #f2ecfa; --mint: #f2ecfa; }
+.nse-builder { display: flex; flex-direction: column; gap: 12px; }
+.nse-builder-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.nse-builder-fields .field-label { display: flex; flex-direction: column; gap: 4px; }
+.nse-bookmark-on { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+.nse-capitalise { text-transform: capitalize; }
+.nse-review-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.nse-review-filters button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg); color: var(--text); cursor: pointer; font-size: 13px; }
+.nse-review-filters button span { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.nse-review-filters .nse-filter-on { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+.nse-review-meta { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.nse-retry { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+.grc-stat-text { font-size: 18px; line-height: 1.25; }
+.grc-start { margin-bottom: 28px; }
+.grc-start-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+.grc-start-grid h3 { display: flex; align-items: center; gap: 6px; margin-top: 0; }
+.grc-start-grid .nse-exam-option h4 { margin: 0 0 4px; }
+.grc-domain-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0; margin: 0 0 28px; list-style: none; }
+.grc-domain-card { height: 100%; display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); color: var(--text); text-decoration: none; }
+.grc-domain-card:hover, .grc-domain-card:focus-visible { border-color: var(--primary); }
+.grc-domain-card .nse-level-badge { align-self: flex-start; }
+.grc-domain-summary { flex: 1; color: var(--text-2); font-size: 14px; }
+.grc-framework-list { columns: 2; column-gap: 28px; }
+.grc-plan { display: flex; flex-direction: column; gap: 16px; padding: 0; margin: 0; list-style: none; }
+.grc-plan-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.grc-plan-head h2 { margin: 6px 0 0; }
+.grc-weeks { display: flex; flex-direction: column; gap: 6px; padding-left: 0; list-style: none; }
+.grc-weeks strong { display: inline-block; min-width: 64px; color: var(--primary); }
+.grc-plan-track { flex: 1; min-width: 160px; }
+.grc-month-toggle { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 @media (max-width: 960px) {
   .nse-hero, .nse-pathway-grid, .nse-exam-layout, .nse-lab-workspace, .nse-dash-columns { grid-template-columns: minmax(0, 1fr); }
   .nse-core-steps, .nse-track-grid { grid-template-columns: repeat(2, 1fr); }
@@ -951,6 +985,8 @@ button.admin-link { padding: 0; border: 0; background: none; cursor: pointer; }
   .nse-exam-nav, .nse-terminal-panel { position: static; }
   .nse-dash-stats { grid-template-columns: 1fr 1fr; }
   .nse-track > p { min-height: 0; }
+  .grc-start-grid { grid-template-columns: minmax(0, 1fr); }
+  .grc-domain-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
   .nse-core-steps, .nse-track-grid, .nse-lab-brief { grid-template-columns: minmax(0, 1fr); }
@@ -958,4 +994,8 @@ button.admin-link { padding: 0; border: 0; background: none; cursor: pointer; }
   .nse-terminal { height: 320px; }
   .nse-readiness { text-align: left; }
   .nse-exam-footer .button { flex: 1 1 auto; }
+  .grc-domain-grid { grid-template-columns: minmax(0, 1fr); }
+  .grc-framework-list { columns: 1; }
+  .grc-month-toggle { align-items: flex-start; }
+  .grc-weeks strong { display: block; }
 }

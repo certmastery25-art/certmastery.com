@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { ArrowLeft, ArrowRight, CheckCircle2, ExternalLink, FlaskConical } from "lucide-react";
+import { PracticeBuilder } from "@/components/nse/practice-builder";
 import { StartExam } from "@/components/nse/start-exam";
 import { authOptions } from "@/lib/auth";
 import { PROGRAMMES } from "@/lib/nse/programmes";
@@ -28,7 +29,7 @@ export async function ModuleView({ programme: key, pathway: pathwaySlug, slug }:
   const signedIn = Boolean(session?.user.id);
 
   return (
-    <main className={`main-content inner-page nse-page${key === "AZURE" ? " azure-page" : ""}`}>
+    <main className={`main-content inner-page nse-page${programme.pageClass ? ` ${programme.pageClass}` : ""}`}>
       <Link href={`${programme.base}/${current.pathway.slug}`} className="back-link"><ArrowLeft size={15} /> {current.pathway.title}</Link>
       <div className="page-heading">
         <p className="eyebrow">{current.pathway.title}</p>
@@ -40,12 +41,13 @@ export async function ModuleView({ programme: key, pathway: pathwaySlug, slug }:
           <section className="nse-card">
             <h2>Practise this topic</h2>
             <p>{available} original questions. You see the answer and explanation after each one.</p>
-            {available > 0 && <StartExam base={programme.base} pathway={current.pathway.slug} module={current.slug} mode="PRACTICE" count={Math.min(10, available)} label={`${Math.min(10, available)} questions`} signedIn={signedIn} />}
-            {available > 10 && <StartExam base={programme.base} pathway={current.pathway.slug} module={current.slug} mode="PRACTICE" count={Math.min(50, available)} label={`${Math.min(50, available)} questions`} secondary signedIn={signedIn} />}
+            {programme.studyTools && available > 0 && <PracticeBuilder base={programme.base} pathway={current.pathway.slug} modules={siblings} module={current.slug} signedIn={signedIn} />}
+            {!programme.studyTools && available > 0 && <StartExam base={programme.base} pathway={current.pathway.slug} module={current.slug} mode="PRACTICE" count={Math.min(10, available)} label={`${Math.min(10, available)} questions`} signedIn={signedIn} />}
+            {!programme.studyTools && available > 10 && <StartExam base={programme.base} pathway={current.pathway.slug} module={current.slug} mode="PRACTICE" count={available} label={`All ${available} questions`} secondary signedIn={signedIn} />}
           </section>
           {current.examObjectives.length > 0 ? (
             <section>
-              <h2>{programme.vendor}&apos;s objectives for this domain</h2>
+              <h2>{programme.objectivesHeading}</h2>
               <ol className="nse-objective-list">{current.examObjectives.map((objective) => <li key={objective.slug}><h3>{objective.title}</h3><ul>{objective.skills.map((skill) => <li key={skill}>{skill}</li>)}</ul></li>)}</ol>
             </section>
           ) : (

@@ -36,3 +36,29 @@ export function selectWeighted(candidates: Candidate[], weights: Map<string, num
   }
   return shuffle(quotas.flatMap((quota) => pools.get(quota.id)!.slice(0, quota.take)), random);
 }
+
+export type Outcome = { questionId: string; isCorrect: boolean | null; at: Date };
+
+/**
+ * The latest graded result for each question. An unanswered question in a submitted exam counts as incorrect,
+ * because that's how it was marked.
+ */
+export function latestOutcomes(outcomes: Outcome[]) {
+  const latest = new Map<string, Outcome>();
+  for (const outcome of outcomes) {
+    if (outcome.isCorrect === null) continue;
+    const seen = latest.get(outcome.questionId);
+    if (!seen || outcome.at > seen.at) latest.set(outcome.questionId, outcome);
+  }
+  return latest;
+}
+
+export type PracticeSource = "ALL" | "NEW" | "INCORRECT" | "BOOKMARKED";
+
+/** Narrows practice candidates to the questions a student asked for. */
+export function filterBySource<T extends { id: string }>(candidates: T[], source: PracticeSource, history: { seen: Set<string>; incorrect: Set<string>; bookmarked: Set<string> }) {
+  if (source === "NEW") return candidates.filter((candidate) => !history.seen.has(candidate.id));
+  if (source === "INCORRECT") return candidates.filter((candidate) => history.incorrect.has(candidate.id));
+  if (source === "BOOKMARKED") return candidates.filter((candidate) => history.bookmarked.has(candidate.id));
+  return candidates;
+}

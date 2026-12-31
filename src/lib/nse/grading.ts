@@ -59,12 +59,22 @@ export function toPublicQuestion(question: PublicSource, optionOrder: string[]) 
   };
 }
 
-export function toReveal(question: { explanation: string; technology: string; topic: string; reference: string | null; options: GradableOption[] }) {
+type RevealSource = { explanation: string; technology: string; topic: string; reference: string | null; learningObjective?: string | null; options: GradableOption[] };
+
+export function toReveal(question: RevealSource) {
   return {
     explanation: question.explanation,
     technology: question.technology,
     topic: question.topic,
     reference: question.reference,
+    learningObjective: question.learningObjective ?? null,
     options: question.options.map((option) => ({ label: option.label, text: option.text, rationale: option.rationale, isCorrect: option.isCorrect, position: option.position, matchTo: option.matchTo })),
   };
 }
+
+/** A question's public ID, such as GRC-014, when it has one. Positional seed keys like "nse-4/routing/3" stay private. */
+export function publicCode(sourceKey: string | null | undefined) {
+  return sourceKey && /^[A-Z]+-\d+$/.test(sourceKey) ? sourceKey : null;
+}
+
+export const STYLE_LABELS = { SCENARIO: "Scenario-based", CONCEPTUAL: "Conceptual", PRACTICAL: "Practical application", ANALYTICAL: "Analytical" } as const;

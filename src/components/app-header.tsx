@@ -12,6 +12,7 @@ const links = [
   { href: "/certifications", label: "Certifications" },
   { href: "/fortinet", label: "Fortinet NSE" },
   { href: "/azure", label: "Microsoft Azure" },
+  { href: "/grc", label: "GRC" },
   { href: "/practice", label: "Practice tests" },
   { href: "/labs", label: "Hands-on labs" },
   { href: "/history", label: "My progress" },
